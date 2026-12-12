@@ -14,6 +14,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
+import org.joml.Matrix3x2fStack;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
@@ -25,6 +26,7 @@ import java.util.Random;
  */
 public final class ClickGui extends Screen {
     private static final int SIDE = 134, HEADER = 38, GAP = 8;
+    private static final float VW = 760f, VH = 480f;
 
     private final Anim open = new Anim(0, 10f);
     private final Anim pill = new Anim(0, 16f);
@@ -116,9 +118,12 @@ public final class ClickGui extends Screen {
     public void render(DrawContext c, int mouseX, int mouseY, float delta) {
         MinecraftClient mc = MinecraftClient.getInstance();
         long win = mc.getWindow().getHandle();
-        mx = mouseX;
-        my = mouseY;
-        fx = (float) (mc.mouse.getX() / Draw.q());
+        int sw = width, sh = height;
+        float k = Math.max(0.4f, Math.min(1.6f, Math.min((sw - 24) / VW, (sh - 24) / VH)));
+        float ox = (float) Math.floor((sw - VW * k) / 2f), oy = (float) Math.floor((sh - VH * k) / 2f);
+        mx = Math.round((mouseX - ox) / k);
+        my = Math.round((mouseY - oy) / k);
+        fx = (float) ((mc.mouse.getX() / Draw.realQ() - ox) / k);
         down = GLFW.glfwGetMouseButton(win, 0) == GLFW.GLFW_PRESS;
         boolean r = GLFW.glfwGetMouseButton(win, 1) == GLFW.GLFW_PRESS;
         cl = down && !prevL;
@@ -137,15 +142,20 @@ public final class ClickGui extends Screen {
         if (binding != null) pollBinding(win);
 
         o = Math.min(1f, open.get());
-        int sw = width, sh = height;
-        float W = Math.min(720, sw - 40), H = Math.min(440, sh - 40);
-        float x = (sw - W) / 2f, y = (sh - H) / 2f + (1f - o) * 18f;
+        float W = VW, H = VH;
+        float x = 0, y = (1f - o) * 18f;
         float R = 14;
 
-        // background
+        // background (screen space)
         c.fill(0, 0, sw, sh, a(Draw.alpha(0xFF03030A, (float) Interface.I.dim.value)));
         Draw.vGrad(c, 0, sh * 0.55f, sw, sh * 0.45f, ax(Theme.accent(), 0f), ax(Theme.accent(), 0.16f));
         drawParticles(c, sw, sh);
+
+        Matrix3x2fStack ms = c.getMatrices();
+        ms.pushMatrix();
+        ms.translate(ox, oy);
+        ms.scale(k, k);
+        Draw.setUi(ox, oy, k);
 
         // window
         Draw.shadow(c, x, y, W, H, R, 28, o);
@@ -190,6 +200,8 @@ public final class ClickGui extends Screen {
             float by = ly + (sc / max) * (lh - bh);
             Draw.rrect(c, cx + cw + 8, by, 3, bh, 1.5f, ax(Theme.accent(), 0.75f));
         }
+        ms.popMatrix();
+        Draw.setUi(0, 0, 1f);
     }
 
     // ------------------------------------------------------------------ sidebar
@@ -263,6 +275,11 @@ public final class ClickGui extends Screen {
                 Draw.rrect(c, x + 5, y, 2, 12, 1, col);
                 Draw.rrect(c, x, y + 5, 12, 2, 1, col);
                 Draw.disc(c, x + 10, y + 2, 1.6f, col);
+            }
+            case PVP -> {
+                Draw.disc(c, x + 6, y + 6, 6f, col);
+                Draw.disc(c, x + 6, y + 6, 4f, a(0xFF1C1C2A));
+                Draw.disc(c, x + 6, y + 6, 1.8f, col);
             }
             case MOVEMENT -> {
                 Draw.rrect(c, x, y + 7, 3, 5, 1, col);
@@ -393,6 +410,13 @@ public final class ClickGui extends Screen {
             chip(c, md.get(), x + w, y, k, false);
             if (h && cl) md.cycle(1);
             else if (h && cr) md.cycle(-1);
+            return 24;
+        }
+        if (s instanceof Setting.Action ac) {
+            boolean h = live && hov(x - 6, y, w + 12, 24);
+            Draw.textM(c, ac.name, x, y + 12, ax(h ? Theme.TEXT : Theme.MUTED, k), 8.5f, false);
+            chip(c, ac.label, x + w, y, k, h);
+            if (h && cl) ac.run.run();
             return 24;
         }
         return 0;

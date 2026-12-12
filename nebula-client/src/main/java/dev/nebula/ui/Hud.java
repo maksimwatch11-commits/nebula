@@ -1,6 +1,8 @@
 package dev.nebula.ui;
 
 import dev.nebula.modules.HudModule;
+import dev.nebula.modules.Interface;
+import org.joml.Matrix3x2fStack;
 import dev.nebula.modules.Module;
 import dev.nebula.modules.Modules;
 import dev.nebula.util.ClickTracker;
@@ -32,6 +34,14 @@ public final class Hud {
         for (Module m : Modules.ALL) {
             if (!m.effect && !(m instanceof HudModule) && m.toggle.get() > 0.01f) m.onOverlay(c, sw, sh);
         }
+        float gs = (float) Math.max(1.0, mc.getWindow().getScaleFactor());
+        float sc = Math.max(0.5f, Math.min(1.6f, (float) Interface.I.hudScale.value * Math.min(1f, 3f / gs)));
+        int rw = sw, rh = sh;
+        sw = Math.round(sw / sc);
+        sh = Math.round(sh / sc);
+        Matrix3x2fStack ms = c.getMatrices();
+        ms.pushMatrix();
+        ms.scale(sc, sc);
         for (int corner = 0; corner < 4; corner++) {
             boolean right = (corner & 1) == 1, bottom = corner >= 2;
             float used = 0;
@@ -48,6 +58,7 @@ public final class Hud {
                 used += (h + GAP) * a;
             }
         }
-        Notifications.render(c, sw, sh);
+        ms.popMatrix();
+        Notifications.render(c, rw, rh);
     }
 }

@@ -26,3 +26,13 @@ Movement: Toggle Sprint. Misc: Auto Respawn. Client: Interface (темы, скр
 
 ## Шрифты
 Poppins и Fira Sans (Google Fonts, лицензия SIL OFL 1.1) лежат в `assets/nebula/font`.
+
+
+## v3 changes
+- ClickGUI now renders in a fixed 760x480 virtual space and scales to any GUI scale (no more overlapping).
+- New PvP tab: Target ESP, Block Overlay, Damage Numbers, Custom World (clear weather), Item Counter, Player State.
+- Optimization (Misc): Balanced / Performance / Extreme / Custom presets, restores your options when turned off.
+- Emotes (Cosmetics, key G): particle emotes + chat shortcuts like :heart: :star: :skull:.
+- Realistic v3: sun rays (4 qualities), bloom, horizon haze, color-grade presets, adaptive quality.
+- Interface: GUI Quality, HUD Scale, Reset everything.
+- Not included: aspect ratio (needs a renderer mixin), world-time changer; no through-wall ESP by design.

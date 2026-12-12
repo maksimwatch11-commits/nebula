@@ -14,18 +14,29 @@ import java.util.Iterator;
 import java.util.List;
 
 /**
- * Realistic mode: screen-space lighting. The real sun position is projected onto the screen from the
- * world time and camera angles; volumetric sun rays, bloom, lens flare, time-of-day color grading,
- * vignette and rain drops on the lens are drawn around it. Disabled indoors and in other dimensions.
+ * Realistic mode: screen-space atmosphere. The real sun is projected from world time + camera angles and
+ * drives volumetric rays, bloom, lens flare and a horizon haze that glows toward the sun. Color-grade
+ * presets, vignette and rain drops on the lens finish the look. Not a real shader (no terrain occlusion
+ * of rays, only an indoor skylight check), but cheap and adaptive to FPS.
  */
 public final class Realistic extends Module {
+    // sun rays
     private final Setting.Bool rays = add(new Setting.Bool("Sun Rays", true));
-    private final Setting.Num power = add(new Setting.Num("Ray Intensity", 1.0, 0.2, 2.0, 0.1));
-    private final Setting.Mode quality = add(new Setting.Mode("Ray Quality", 1, "Low", "Medium", "High"));
-    private final Setting.Bool flare = add(new Setting.Bool("Bloom & Lens Flare", true));
-    private final Setting.Bool grading = add(new Setting.Bool("Color Grading", true));
+    private final Setting.Num power = add(new Setting.Num("Ray Intensity", 1.2, 0.2, 3.0, 0.1));
+    private final Setting.Num length = add(new Setting.Num("Ray Length", 1.0, 0.4, 2.0, 0.1));
+    private final Setting.Mode quality = add(new Setting.Mode("Ray Quality", 2, "Low", "Medium", "High", "Ultra"));
+    // glow
+    private final Setting.Bool bloom = add(new Setting.Bool("Bloom", true));
+    private final Setting.Num bloomPow = add(new Setting.Num("Bloom Strength", 1.0, 0.2, 2.5, 0.1));
+    private final Setting.Bool flare = add(new Setting.Bool("Lens Flare", true));
+    private final Setting.Bool haze = add(new Setting.Bool("Horizon Haze", true));
+    private final Setting.Num hazePow = add(new Setting.Num("Haze Strength", 1.0, 0.2, 2.5, 0.1));
+    // grading
+    private final Setting.Mode grade = add(new Setting.Mode("Color Grade", 1, "Off", "Natural", "Golden", "Cinematic", "Cold", "Vivid"));
+    private final Setting.Num gradePow = add(new Setting.Num("Grade Strength", 1.0, 0.2, 2.0, 0.1));
     private final Setting.Num vignette = add(new Setting.Num("Vignette", 0.35, 0.0, 0.8, 0.05));
     private final Setting.Bool drops = add(new Setting.Bool("Rain Lens Drops", true));
+    private final Setting.Bool adaptive = add(new Setting.Bool("Adaptive Quality", true));
 
     private final Anim outdoor = new Anim(1, 3f);
     private final List<float[]> dropList = new ArrayList<>();
@@ -33,9 +44,10 @@ public final class Realistic extends Module {
 
     private static final int[] FLARE = {0xFFFFE2A8, 0xFFA8D4FF, 0xFFFFB4C8, 0xFFB8FFD0, 0xFFFFD1A0};
     private static final float[] FLARE_T = {0.3f, 0.55f, 0.85f, 1.2f, 1.6f};
+    private static final int[] RAYS = {8, 14, 22, 34};
 
     public Realistic() {
-        super("Realistic", "Sun rays, bloom, color grading and rain on the lens", Category.VISUAL);
+        super("Realistic", "Sun rays, bloom, haze, color grading and rain on the lens", Category.VISUAL);
         effect = true;
     }
 
@@ -62,6 +74,14 @@ public final class Realistic extends Module {
         outdoor.set(over ? clamp01((sky - 8) / 7.0) : 0f);
         float out = outdoor.get();
 
+        int fps = mc.getCurrentFps();
+        int ql = quality.index;
+        if (adaptive.value) {
+            if (fps < 35) ql = 0;
+            else if (fps < 55) ql = Math.min(ql, 1);
+        }
+        boolean cheap = ql == 0;
+
         // ---- sun direction from world time (vanilla sky angle formula)
         long tod = mc.world.getTimeOfDay();
         double d = (tod % 24000L) / 24000.0 - 0.25;
@@ -84,56 +104,98 @@ public final class Realistic extends Module {
         double ux = -rz * fy, uy = rz * fx - rx * fz;
         double zf = sx * fx + sy * fy;
         double xr = sx * rx, yu = sx * ux + sy * uy;
+        double tanHalf = Math.tan(Math.toRadians(mc.options.getFov().getValue()) / 2.0);
+        double scale = (sh / 2.0) / tanHalf;
+        float px = (float) (sw / 2.0 + xr / Math.max(0.05, zf) * scale);
+        float py = (float) (sh / 2.0 - yu / Math.max(0.05, zf) * scale);
+        int core = Draw.lerp(0xFFFFF3D0, 0xFFFFA24A, warm);
+        float lookSun = (float) Math.pow(Math.max(0, zf), 3.0);
 
         // ---- color grading
-        if (grading.value && k > 0.01f) {
-            c.fill(0, 0, sw, sh, Draw.alpha(0xFFFF9A4D, 0.07f * warm * day * out * k));
-            c.fill(0, 0, sw, sh, Draw.alpha(0xFF0A1C4A, 0.12f * night * out * k));
-            c.fill(0, 0, sw, sh, Draw.alpha(0xFF2B3138, 0.12f * rain * out * k));
+        float gp = (float) gradePow.value * k;
+        int g = grade.index;
+        if (g > 0 && k > 0.01f) {
+            float dv = day * out * gp;
+            if (g == 1) {
+                c.fill(0, 0, sw, sh, Draw.alpha(0xFFFF9A4D, 0.08f * warm * dv));
+            } else if (g == 2) {
+                c.fill(0, 0, sw, sh, Draw.alpha(0xFFFFA340, (0.07f + 0.10f * warm) * dv));
+            } else if (g == 3) {
+                Draw.vGrad(c, 0, 0, sw, sh, Draw.alpha(0xFF0E5A6A, 0.12f * dv), Draw.alpha(0xFFFF8A3D, 0.10f * dv));
+            } else if (g == 4) {
+                c.fill(0, 0, sw, sh, Draw.alpha(0xFF5AA8FF, 0.10f * dv));
+            } else {
+                Draw.vGrad(c, 0, 0, sw, sh, Draw.alpha(0xFFFF7AB8, 0.10f * dv), Draw.alpha(0xFFFFC46B, 0.09f * dv));
+            }
+            c.fill(0, 0, sw, sh, Draw.alpha(0xFF0A1C4A, 0.12f * night * out * gp));
+            c.fill(0, 0, sw, sh, Draw.alpha(0xFF2B3138, 0.12f * rain * out * gp));
         }
 
-        // ---- sun rays, bloom, flare
+        // ---- horizon haze (band at the real horizon, glowing toward the sun)
+        if (haze.value && k > 0.01f && out > 0.02f) {
+            float hp = (float) hazePow.value * k * out * (1f - 0.5f * rain);
+            double hy = sh / 2.0 - Math.tan(pitch) * scale;
+            float yh = (float) Math.max(-sh, Math.min(sh * 2.0, hy));
+            float band = sh * 0.22f;
+            int base = Draw.lerp(Draw.lerp(0xFFCFE2FF, 0xFFFFD2A0, warm), 0xFF1A2650, night);
+            float a0 = 0.20f * hp * (0.35f + 0.65f * day) + 0.08f * hp * night;
+            Draw.vGrad(c, 0, yh - band, sw, band, Draw.alpha(base, 0f), Draw.alpha(base, a0));
+            Draw.vGrad(c, 0, yh, sw, band * 0.7f, Draw.alpha(base, a0), Draw.alpha(base, 0f));
+            if (zf > -0.2 && day > 0.02f) {
+                float sa = 0.22f * hp * day * (0.45f + 0.55f * (float) Math.max(0, zf + 0.2));
+                int wc = Draw.lerp(0xFFFFF0C8, 0xFFFF9248, warm);
+                float spread = sw * 0.55f;
+                for (int i = 0; i < 4; i++) {
+                    float bh = band * (0.55f - i * 0.1f);
+                    float al = sa * (0.45f + i * 0.2f) * 0.5f;
+                    Draw.hGrad(c, px - spread, yh - bh, spread, bh * 1.6f, Draw.alpha(wc, 0f), Draw.alpha(wc, al));
+                    Draw.hGrad(c, px, yh - bh, spread, bh * 1.6f, Draw.alpha(wc, al), Draw.alpha(wc, 0f));
+                }
+            }
+        }
+
+        // ---- sun glare / rays / bloom / flare
         float inten = (float) (day * out * (1f - 0.85f * rain) * Math.pow(Math.max(0, zf), 2.0)) * k;
         if (zf > 0.05 && inten > 0.01f) {
-            double tanHalf = Math.tan(Math.toRadians(mc.options.getFov().getValue()) / 2.0);
-            double scale = (sh / 2.0) / tanHalf;
-            float px = (float) (sw / 2.0 + xr / zf * scale), py = (float) (sh / 2.0 - yu / zf * scale);
             float tm = (System.currentTimeMillis() % 100000L) / 1000f;
-            int core = Draw.lerp(0xFFFFF3D0, 0xFFFFA24A, warm);
             float pw = (float) power.value;
 
+            if (bloom.value) {
+                float bp = (float) bloomPow.value;
+                c.fill(0, 0, sw, sh, Draw.alpha(core, 0.07f * inten * bp * lookSun));
+                if (!cheap) Draw.discFast(c, px, py, sh * 0.30f, Draw.alpha(core, 0.05f * inten * bp));
+                Draw.discFast(c, px, py, sh * 0.14f, Draw.alpha(core, 0.09f * inten * bp));
+                Draw.discFast(c, px, py, sh * 0.05f, Draw.alpha(0xFFFFFFFF, 0.45f * inten * bp));
+            }
             if (rays.value) {
-                int n = quality.index == 0 ? 10 : quality.index == 1 ? 18 : 28;
+                int n = RAYS[ql];
+                float len0 = sh * (float) length.value;
                 Matrix3x2fStack m = c.getMatrices();
                 for (int i = 0; i < n; i++) {
                     float h1 = hash(i), h2 = hash(i + 101);
-                    float ang = (float) (i * 2 * Math.PI / n + h1 * 0.5f + tm * 0.015f);
-                    float len = sh * (0.55f + 0.7f * h1), w = 10 + 26 * h2;
-                    float al = 0.11f * inten * pw * (0.65f + 0.35f * (float) Math.sin(tm * 0.5 + i * 1.9));
+                    float ang = (float) (i * 2 * Math.PI / n + h1 * 0.5f + tm * 0.012f);
+                    float len = len0 * (0.55f + 0.8f * h1), w = 8 + 28 * h2;
+                    float al = 0.10f * inten * pw * (0.65f + 0.35f * (float) Math.sin(tm * 0.5 + i * 1.9));
                     m.pushMatrix();
                     m.translate(px, py);
                     m.rotate(ang);
                     c.fillGradient(Math.round(-w / 2), 0, Math.round(w / 2), Math.round(len), Draw.alpha(core, al), Draw.alpha(core, 0f));
-                    c.fillGradient(Math.round(-w / 5), 0, Math.round(w / 5), Math.round(len * 0.8f), Draw.alpha(0xFFFFFFFF, al * 1.4f), Draw.alpha(0xFFFFFFFF, 0f));
+                    if (!cheap) c.fillGradient(Math.round(-w / 5), 0, Math.round(w / 5), Math.round(len * 0.8f), Draw.alpha(0xFFFFFFFF, al * 1.4f), Draw.alpha(0xFFFFFFFF, 0f));
                     m.popMatrix();
                 }
             }
-            if (flare.value) {
-                Draw.discFast(c, px, py, 46, Draw.alpha(core, 0.07f * inten));
-                Draw.discFast(c, px, py, 22, Draw.alpha(core, 0.16f * inten));
-                Draw.discFast(c, px, py, 9, Draw.alpha(0xFFFFFFFF, 0.55f * inten));
-                if (inten > 0.15f) {
-                    float dx = sw / 2f - px, dy = sh / 2f - py;
-                    for (int i = 0; i < FLARE_T.length; i++) {
-                        float t = FLARE_T[i], r = 5 + 13 * hash(i + 7);
-                        Draw.discFast(c, px + dx * t, py + dy * t, r, Draw.alpha(FLARE[i], 0.07f * inten));
-                    }
+            if (flare.value && inten > 0.15f) {
+                float dx = sw / 2f - px, dy = sh / 2f - py;
+                for (int i = 0; i < FLARE_T.length; i++) {
+                    float t = FLARE_T[i], r = 5 + 13 * hash(i + 7);
+                    Draw.discFast(c, px + dx * t, py + dy * t, r, Draw.alpha(FLARE[i], 0.07f * inten));
                 }
             }
         }
 
         // ---- vignette
         float v = (float) vignette.value * k * (1f + 0.5f * rain);
+        if (g == 3) v += 0.12f * k;
         if (v > 0.01f) {
             float t = sh * 0.38f;
             Draw.vGrad(c, 0, 0, sw, t, Draw.alpha(0xFF000000, v), 0);
@@ -143,7 +205,7 @@ public final class Realistic extends Module {
         }
 
         // ---- rain drops on the lens
-        if (drops.value && rain > 0.15f && out > 0.5f && dropList.size() < 30 && Math.random() < 0.25 * rain) {
+        if (drops.value && !cheap && rain > 0.15f && out > 0.5f && dropList.size() < 30 && Math.random() < 0.25 * rain) {
             dropList.add(new float[]{(float) Math.random() * sw, (float) Math.random() * sh,
                     3f + (float) Math.random() * 6f, 1f, 4f + (float) Math.random() * 14f});
         }

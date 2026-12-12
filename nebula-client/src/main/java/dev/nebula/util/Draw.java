@@ -31,8 +31,13 @@ public final class Draw {
         return MinecraftClient.getInstance().textRenderer;
     }
 
-    public static float q() {
+    public static float realQ() {
         return (float) Math.max(1.0, MinecraftClient.getInstance().getWindow().getScaleFactor());
+    }
+
+    /** Device pixels per local unit (includes the ClickGUI virtual scale so everything stays pixel-aligned). */
+    public static float q() {
+        return realQ() * uiK;
     }
 
     private static int px(float v, float q) {
@@ -165,8 +170,9 @@ public final class Draw {
     public static void halo(DrawContext c, float x, float y, float w, float h, float r, float spread, int color, float k, float dy) {
         k *= (float) Interface.I.glow.value;
         if (k <= 0.01f || (color >>> 24) == 0) return;
-        int n = 4;
-        int col = alpha(color, k * 0.11f);
+        int ql = Interface.I.quality.index;
+        int n = ql == 0 ? Math.max(5, Math.min(9, Math.round(spread / 2f))) : ql == 1 ? 4 : 2;
+        int col = alpha(color, k * 0.44f / n);
         for (int i = n; i >= 1; i--) {
             float e = spread * i / n;
             rr(c, x - e, y - e + dy, w + 2 * e, h + 2 * e, r + e, col, col, false);
@@ -178,8 +184,37 @@ public final class Draw {
     }
 
     // ------------------------------------------------------------------ clipping & items
+    /** Virtual-UI transform used by the ClickGUI (absolute = offset + virtual * scale). */
+    private static float uiX, uiY, uiK = 1f;
+
+    public static void setUi(float x, float y, float k) {
+        uiX = x;
+        uiY = y;
+        uiK = k;
+    }
+
     public static void clip(DrawContext c, float x, float y, float w, float h) {
-        c.enableScissor(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h));
+        Matrix3x2fStack m = c.getMatrices();
+        m.pushMatrix();
+        m.identity();
+        c.enableScissor(Math.round(uiX + x * uiK), Math.round(uiY + y * uiK),
+                Math.round(uiX + (x + w) * uiK), Math.round(uiY + (y + h) * uiK));
+        m.popMatrix();
+    }
+
+    /** Anti-aliased-ish thin line between two points (GUI units). */
+    public static void line(DrawContext c, float x1, float y1, float x2, float y2, float th, int col) {
+        float dx = x2 - x1, dy = y2 - y1, len = (float) Math.hypot(dx, dy);
+        if (len < 0.4f || (col >>> 24) == 0) return;
+        float q = q();
+        int T = Math.max(1, Math.round(th * q));
+        Matrix3x2fStack m = c.getMatrices();
+        m.pushMatrix();
+        m.translate(x1, y1);
+        m.rotate((float) Math.atan2(dy, dx));
+        m.scale(1f / q, 1f / q);
+        c.fill(0, -(T / 2), Math.round(len * q), T - T / 2, col);
+        m.popMatrix();
     }
 
     public static void unclip(DrawContext c) {

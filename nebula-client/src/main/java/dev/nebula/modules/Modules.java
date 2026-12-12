@@ -12,6 +12,8 @@ public final class Modules {
     public static Visuals.Zoom zoom;
     public static Cosmetics.Hotbar hotbar;
     public static Cosmetics.StatusBars bars;
+    public static Utility.Optimization optimization;
+    public static Pvp.Emotes emotes;
 
     public static void init() {
         if (!ALL.isEmpty()) return;
@@ -25,6 +27,11 @@ public final class Modules {
         reg(new Visuals.EdgeGlow());
         reg(new Visuals.Fullbright());
         reg(zoom);
+        // PvP
+        reg(new Pvp.TargetEsp());
+        reg(new Pvp.BlockOverlay());
+        reg(new Pvp.DamageNumbers());
+        reg(new Pvp.CustomWorld());
         // HUD
         reg(new HudModules.Watermark());
         reg(new HudModules.Fps());
@@ -42,6 +49,8 @@ public final class Modules {
         reg(new HudModules.Armor());
         reg(new HudModules.Potions());
         reg(new HudModules.InventoryView());
+        reg(new Pvp.ItemCounter());
+        reg(new Pvp.StateInfo());
         // Cosmetics
         hotbar = new Cosmetics.Hotbar();
         bars = new Cosmetics.StatusBars();
@@ -50,16 +59,32 @@ public final class Modules {
         reg(bars);
         reg(new Cosmetics.TargetHud());
         reg(new Cosmetics.Menu());
+        emotes = new Pvp.Emotes();
+        reg(emotes);
         // Movement / Misc
         reg(new Utility.ToggleSprint());
         reg(new Utility.AutoRespawn());
+        optimization = new Utility.Optimization();
+        reg(optimization);
         // Client
         reg(Interface.I);
     }
 
     private static void reg(Module m) {
         ALL.add(m);
+        m.defEnabled = m.enabled;
+        m.defKey = m.key;
         if (m instanceof HudModule h) HUD.add(h);
+    }
+
+    public static void resetAll() {
+        for (Module m : ALL) {
+            m.setEnabled(m.defEnabled, false);
+            m.toggle.snap(m.enabled ? 1 : 0);
+            m.key = m.defKey;
+            for (dev.nebula.settings.Setting s : m.settings) s.reset();
+        }
+        dev.nebula.Config.save();
     }
 
     public static List<Module> of(Module.Category c) {

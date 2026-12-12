@@ -54,7 +54,15 @@ public final class NebulaClient implements ClientModInitializer {
             return ActionResult.PASS;
         });
 
+        try {
+            net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents.MODIFY_CHAT.register(msg ->
+                    Modules.emotes != null && Modules.emotes.chatOn() ? dev.nebula.modules.Pvp.Emotes.replace(msg) : msg);
+        } catch (Throwable t) {
+            System.err.println("[Nebula] chat emotes unavailable: " + t);
+        }
+
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            if (Modules.optimization != null) Modules.optimization.restore();
             if (Modules.zoom != null) Modules.zoom.restore();
             Config.save();
         });
