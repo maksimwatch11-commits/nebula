@@ -11,7 +11,7 @@ import java.util.List;
 
 public abstract class Module {
     public enum Category {
-        VISUAL("Visual"), HUD("HUD"), MOVEMENT("Movement"), MISC("Misc"), CLIENT("Client");
+        VISUAL("Visual"), HUD("HUD"), COSMETICS("Cosmetics"), MOVEMENT("Movement"), MISC("Misc"), CLIENT("Client");
 
         public final String label;
 
@@ -25,6 +25,8 @@ public abstract class Module {
     public final List<Setting> settings = new ArrayList<>();
     public boolean enabled;
     public boolean alwaysOn;
+    /** Full-screen effect drawn below the hotbar instead of on top of the HUD. */
+    public boolean effect;
     public int key = -1;
     public String keyLabel = "Keybind";
     public boolean keyDown;

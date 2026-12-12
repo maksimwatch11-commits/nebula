@@ -20,20 +20,20 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * Immediate-mode animated ClickGUI. Input is polled through GLFW so it does not depend on
- * Screen input method signatures. Left click: toggle / edit. Right click: expand settings.
+ * Immediate-mode animated ClickGUI rendered in real pixels. Input is polled through GLFW.
+ * LMB: toggle / edit. RMB: expand settings (or step a mode backwards).
  */
 public final class ClickGui extends Screen {
-    private static final int SIDE = 122, TOP = 44, HEADER = 32, GAP = 6;
+    private static final int SIDE = 134, HEADER = 38, GAP = 8;
 
-    private final Anim open = new Anim(0, 11f);
-    private final Anim pill = new Anim(0, 17f);
+    private final Anim open = new Anim(0, 10f);
+    private final Anim pill = new Anim(0, 16f);
     private final Anim scrollA = new Anim(0, 18f);
     private final Anim[] catHover = new Anim[Category.values().length];
     private final boolean[] keysPrev = new boolean[350];
-    private final float[][] parts = new float[48][5];
+    private final float[][] parts = new float[44][5];
 
-    private Category cat = Category.VISUAL;
+    private Category cat;
     private float scrollTarget;
     private boolean prevL, prevR, prevKey = true;
     private Setting dragging;
@@ -42,11 +42,18 @@ public final class ClickGui extends Screen {
 
     // per-frame state
     private float o;
-    private int mx, my, cx, cw, ly, lh;
+    private int mx, my;
+    private float fx;
+    private float cx, cw, ly, lh;
     private boolean cl, cr, down;
 
     public ClickGui() {
+        this(Category.VISUAL);
+    }
+
+    public ClickGui(Category start) {
         super(Text.literal("Nebula"));
+        this.cat = start;
         open.set(1);
         for (int i = 0; i < catHover.length; i++) catHover[i] = new Anim(0, 16f);
         Random r = new Random();
@@ -72,7 +79,7 @@ public final class ClickGui extends Screen {
     }
 
     public boolean mouseScrolled(double x, double y, double h, double v) {
-        scrollTarget -= (float) v * 28f;
+        scrollTarget -= (float) v * 30f;
         return true;
     }
 
@@ -85,13 +92,13 @@ public final class ClickGui extends Screen {
         return Draw.alpha(color, o * k);
     }
 
-    private boolean in(int x, int y, int w, int h) {
+    private boolean in(float x, float y, float w, float h) {
         return mx >= x && mx < x + w && my >= y && my < y + h;
     }
 
-    /** Hover test restricted to the scrolling list area. */
-    private boolean hov(int x, int y, int w, int h) {
-        return in(x, y, w, h) && my >= ly && my < ly + lh && mx >= cx && mx < cx + cw + 8;
+    /** Hover restricted to the scrolling list area. */
+    private boolean hov(float x, float y, float w, float h) {
+        return in(x, y, w, h) && my >= ly && my < ly + lh && mx >= cx - 6 && mx < cx + cw + 6;
     }
 
     private static boolean keyDown(long win, int k) {
@@ -99,8 +106,8 @@ public final class ClickGui extends Screen {
     }
 
     private int settingsHeight(Module m) {
-        int h = 6 + 22;
-        for (Setting s : m.settings) h += s instanceof Setting.Num ? 30 : 22;
+        int h = 10 + 24;
+        for (Setting s : m.settings) h += s instanceof Setting.Num ? 34 : 24;
         return h;
     }
 
@@ -111,6 +118,7 @@ public final class ClickGui extends Screen {
         long win = mc.getWindow().getHandle();
         mx = mouseX;
         my = mouseY;
+        fx = (float) (mc.mouse.getX() / Draw.q());
         down = GLFW.glfwGetMouseButton(win, 0) == GLFW.GLFW_PRESS;
         boolean r = GLFW.glfwGetMouseButton(win, 1) == GLFW.GLFW_PRESS;
         cl = down && !prevL;
@@ -126,39 +134,38 @@ public final class ClickGui extends Screen {
             return;
         }
         prevKey = gdown;
-
         if (binding != null) pollBinding(win);
 
         o = Math.min(1f, open.get());
         int sw = width, sh = height;
-        int W = Math.min(640, sw - 30), H = Math.min(390, sh - 30);
-        int x = (sw - W) / 2, y = (sh - H) / 2 + Math.round((1f - o) * 16f);
-        int R = Draw.radius() + 3;
+        float W = Math.min(720, sw - 40), H = Math.min(440, sh - 40);
+        float x = (sw - W) / 2f, y = (sh - H) / 2f + (1f - o) * 18f;
+        float R = 14;
 
-        // background: dim, bottom glow, particles
-        c.fill(0, 0, sw, sh, a(Draw.alpha(0xFF04040A, (float) Interface.I.dim.value)));
-        c.fillGradient(0, sh - sh / 3, sw, sh, ax(Theme.accent(), 0f), ax(Theme.accent(), 0.14f));
+        // background
+        c.fill(0, 0, sw, sh, a(Draw.alpha(0xFF03030A, (float) Interface.I.dim.value)));
+        Draw.vGrad(c, 0, sh * 0.55f, sw, sh * 0.45f, ax(Theme.accent(), 0f), ax(Theme.accent(), 0.16f));
         drawParticles(c, sw, sh);
 
         // window
-        Draw.rrect(c, x - 3, y - 3, W + 6, H + 6, R + 3, ax(0xFF000000, 0.18f));
-        Draw.rrect(c, x - 1, y - 1, W + 2, H + 2, R + 1, ax(0xFF000000, 0.35f));
-        Draw.rrect(c, x, y, W, H, R, a(Theme.BG));
-        Draw.hGrad(c, x + R, y, W - 2 * R, 1, a(Theme.accent()), a(Theme.accent2()));
+        Draw.shadow(c, x, y, W, H, R, 28, o);
+        Draw.halo(c, x, y, W, H, R, 12, Theme.accent(), 0.5f * o, 0);
+        Draw.rrectV(c, x, y, W, H, R, a(0xFF181824), a(0xFF0B0B12));
+        Draw.hGrad(c, x + R, y, W - 2 * R, 1f, a(Theme.accent()), a(Theme.accent2()));
 
-        drawSidebar(c, x, y, H, R);
+        drawSidebar(c, x, y, H);
 
-        // content
-        cx = x + SIDE + 10;
-        cw = W - SIDE - 24;
-        ly = y + TOP;
-        lh = H - TOP - 12;
+        // content area
+        cx = x + SIDE + 14;
+        cw = W - SIDE - 32;
+        ly = y + 62;
+        lh = H - 62 - 14;
         List<Module> mods = Modules.of(cat);
         int on = 0;
         for (Module m : mods) if (m.enabled && !m.alwaysOn) on++;
-        Draw.text(c, cat.label, cx + 4, y + 15, a(Theme.TEXT));
-        Draw.textRight(c, on + "/" + mods.size() + " enabled", cx + cw, y + 15, a(Theme.MUTED));
-        c.fill(cx, y + 34, cx + cw, y + 35, ax(Theme.TRACK, 0.8f));
+        Draw.textM(c, cat.label, cx + 2, y + 32, a(Theme.TEXT), 15f, true);
+        Draw.textMR(c, on + " of " + mods.size() + " enabled", cx + cw, y + 33, a(Theme.MUTED), 8f, false);
+        Draw.fill(c, cx, y + 51, cw, 1f, ax(Theme.TRACK, 0.9f));
 
         int total = 0;
         for (Module m : mods) total += HEADER + Math.round(m.expand.get() * settingsHeight(m)) + GAP;
@@ -168,47 +175,51 @@ public final class ClickGui extends Screen {
         scrollA.set(scrollTarget);
         float sc = scrollA.get();
 
-        c.enableScissor(cx, ly, cx + cw, ly + lh);
-        int cy = ly - Math.round(sc);
+        Draw.clip(c, cx - 8, ly, cw + 16, lh);
+        float cy = ly - sc;
         for (Module m : mods) {
             float ex = m.expand.get();
-            int ch = HEADER + Math.round(ex * settingsHeight(m));
-            if (cy + ch > ly && cy < ly + lh) drawCard(c, m, cy, ch, ex);
+            float ch = HEADER + Math.round(ex * settingsHeight(m));
+            if (cy + ch > ly - 8 && cy < ly + lh + 8) drawCard(c, m, cy, ch, ex);
             cy += ch + GAP;
         }
-        c.disableScissor();
+        Draw.unclip(c);
 
         if (max > 0) {
-            int bh = Math.max(20, Math.round(lh * (lh / (float) total)));
-            int by = ly + Math.round((sc / max) * (lh - bh));
-            Draw.rrect(c, cx + cw + 4, by, 2, bh, 1, ax(Theme.accent(), 0.7f));
+            float bh = Math.max(24, lh * (lh / total));
+            float by = ly + (sc / max) * (lh - bh);
+            Draw.rrect(c, cx + cw + 8, by, 3, bh, 1.5f, ax(Theme.accent(), 0.75f));
         }
     }
 
     // ------------------------------------------------------------------ sidebar
-    private void drawSidebar(DrawContext c, int x, int y, int H, int R) {
-        Draw.rrect(c, x + 6, y + 6, SIDE - 6, H - 12, R, a(0xFF12121C));
-        Draw.gradText(c, "NEBULA", x + 18, y + 17, Theme.accent(), Theme.accent2(), o);
-        Draw.text(c, "CLIENT  1.21.11", x + 18, y + 30, a(Theme.DIM));
+    private void drawSidebar(DrawContext c, float x, float y, float H) {
+        Draw.rrectV(c, x + 8, y + 8, SIDE - 8, H - 16, 11, a(0xFF1C1C2A), a(0xFF11111A));
+
+        Draw.halo(c, x + 22, y + 22, 24, 24, 8, 5, Theme.accent(), 0.6f * o, 0);
+        Draw.rrectV(c, x + 22, y + 22, 24, 24, 8, a(Theme.accent()), a(Theme.accent2()));
+        Draw.textMC(c, "N", x + 34, y + 34, a(0xFFFFFFFF), 13f, true);
+        Draw.gradTextM(c, "NEBULA", x + 54, y + 29, Theme.accent(), Theme.accent2(), o, 12f, true);
+        Draw.textM(c, "CLIENT  1.21.11", x + 54, y + 42, a(Theme.DIM), 6.5f, false);
 
         Category[] cats = Category.values();
-        int top = y + 56;
-        for (int i = 0; i < cats.length; i++) {
-            if (cats[i] == cat) pill.set(i * 28);
-        }
-        int py = top + Math.round(pill.get());
-        Draw.rrect(c, x + 14, py, SIDE - 22, 26, Math.max(3, Draw.radius() - 1), ax(Theme.accent(), 0.20f));
-        Draw.rrect(c, x + 14, py + 6, 2, 14, 1, a(Theme.accent()));
+        float top = y + 66;
+        for (int i = 0; i < cats.length; i++) if (cats[i] == cat) pill.set(i * 32);
+        float py = top + pill.get();
+        Draw.halo(c, x + 16, py, SIDE - 24, 28, 9, 6, Theme.accent(), 0.35f * o, 0);
+        Draw.rrectV(c, x + 16, py, SIDE - 24, 28, 9, ax(Theme.accent(), 0.32f), ax(Theme.accent2(), 0.12f));
+        Draw.rrect(c, x + 16, py + 7, 3, 14, 1.5f, a(Theme.accent()));
 
         for (int i = 0; i < cats.length; i++) {
-            int iy = top + i * 28;
-            boolean h = in(x + 14, iy, SIDE - 22, 26);
+            float iy = top + i * 32;
+            boolean h = in(x + 16, iy, SIDE - 24, 28);
             catHover[i].set(h ? 1 : 0);
             float hv = catHover[i].get();
             boolean sel = cats[i] == cat;
             int col = sel ? Theme.TEXT : Draw.lerp(Theme.MUTED, Theme.TEXT, hv);
-            Draw.text(c, cats[i].label, x + 28 + Math.round(hv * 2f), iy + 9, a(col));
-            Draw.textRight(c, String.valueOf(Modules.of(cats[i]).size()), x + SIDE - 18, iy + 9, a(Theme.DIM));
+            icon(c, cats[i], x + 30, iy + 8, a(sel ? Theme.accent() : Draw.lerp(Theme.DIM, Theme.MUTED, hv)));
+            Draw.textM(c, cats[i].label, x + 52 + hv * 2f, iy + 14, a(col), 9.5f, sel);
+            Draw.textMR(c, String.valueOf(Modules.of(cats[i]).size()), x + SIDE - 20, iy + 14, a(Theme.DIM), 7.5f, false);
             if (h && cl && !sel) {
                 cat = cats[i];
                 scrollTarget = 0;
@@ -216,10 +227,60 @@ public final class ClickGui extends Screen {
             }
         }
 
-        String k = KeyNames.of(Interface.I.key);
-        Draw.text(c, "[" + k + "] close", x + 18, y + H - 40, a(Theme.DIM));
-        Draw.text(c, "LMB toggle", x + 18, y + H - 28, a(Theme.DIM));
-        Draw.text(c, "RMB settings", x + 18, y + H - 18, a(Theme.DIM));
+        // quick theme picker
+        Draw.textM(c, "THEME", x + 24, y + H - 66, a(Theme.DIM), 6.5f, true);
+        for (int i = 0; i < Theme.count(); i++) {
+            float dx = x + 29 + i * 16.5f, dy = y + H - 48;
+            boolean h = in(dx - 8, dy - 8, 16, 16);
+            boolean sel = Interface.I.accent.index == i;
+            if (sel) Draw.disc(c, dx, dy, 7.4f, a(0xFFFFFFFF));
+            if (sel) Draw.disc(c, dx, dy, 6.2f, a(0xFF14141E));
+            Draw.disc(c, dx, dy, sel ? 4.6f : (h ? 5.2f : 4.6f), a(Theme.color(i)));
+            if (h && cl) Interface.I.accent.index = i;
+        }
+        Draw.textM(c, "[" + KeyNames.of(Interface.I.key) + "] close  [" + KeyNames.of(cosmeticsKey()) + "] cosmetics", x + 24, y + H - 26, a(Theme.DIM), 6.5f, false);
+        Draw.textM(c, "LMB toggle   RMB settings", x + 24, y + H - 16, a(Theme.DIM), 6.5f, false);
+    }
+
+    private int cosmeticsKey() {
+        for (Module m : Modules.of(Category.COSMETICS)) if (m.alwaysOn) return m.key;
+        return -1;
+    }
+
+    private void icon(DrawContext c, Category cat, float x, float y, int col) {
+        switch (cat) {
+            case VISUAL -> {
+                Draw.rrect(c, x, y + 2, 12, 8, 4, col);
+                Draw.disc(c, x + 6, y + 6, 2.2f, a(0xFF1C1C2A));
+            }
+            case HUD -> {
+                Draw.rrect(c, x, y, 5, 5, 1.5f, col);
+                Draw.rrect(c, x + 7, y, 5, 5, 1.5f, col);
+                Draw.rrect(c, x, y + 7, 5, 5, 1.5f, col);
+                Draw.rrect(c, x + 7, y + 7, 5, 5, 1.5f, col);
+            }
+            case COSMETICS -> {
+                Draw.rrect(c, x + 5, y, 2, 12, 1, col);
+                Draw.rrect(c, x, y + 5, 12, 2, 1, col);
+                Draw.disc(c, x + 10, y + 2, 1.6f, col);
+            }
+            case MOVEMENT -> {
+                Draw.rrect(c, x, y + 7, 3, 5, 1, col);
+                Draw.rrect(c, x + 4.5f, y + 4, 3, 8, 1, col);
+                Draw.rrect(c, x + 9, y, 3, 12, 1, col);
+            }
+            case MISC -> {
+                Draw.disc(c, x + 1.6f, y + 6, 1.7f, col);
+                Draw.disc(c, x + 6, y + 6, 1.7f, col);
+                Draw.disc(c, x + 10.4f, y + 6, 1.7f, col);
+            }
+            default -> {
+                Draw.rrect(c, x, y + 2.2f, 12, 1.6f, 0.8f, col);
+                Draw.disc(c, x + 7.5f, y + 3, 2.4f, col);
+                Draw.rrect(c, x, y + 8.2f, 12, 1.6f, 0.8f, col);
+                Draw.disc(c, x + 3.5f, y + 9, 2.4f, col);
+            }
+        }
     }
 
     private void drawParticles(DrawContext c, int sw, int sh) {
@@ -238,50 +299,55 @@ public final class ClickGui extends Screen {
             if (p[0] < 0f) p[0] += 1f;
             if (p[0] > 1f) p[0] -= 1f;
             float tw = 0.35f + 0.65f * (0.5f + 0.5f * (float) Math.sin(p[4]));
-            int px = Math.round(p[0] * sw), py = Math.round(p[1] * sh);
-            c.fill(px, py, px + 2, py + 2, ax(Theme.accent(), 0.5f * tw));
+            float px = p[0] * sw, py = p[1] * sh;
+            Draw.fill(c, px - 1.5f, py - 1.5f, 4f, 4f, ax(Theme.accent(), 0.10f * tw));
+            Draw.fill(c, px, py, 1.4f, 1.4f, ax(0xFFFFFFFF, 0.55f * tw));
         }
     }
 
     // ------------------------------------------------------------------ cards
-    private void drawCard(DrawContext c, Module m, int cy, int ch, float ex) {
+    private void drawCard(DrawContext c, Module m, float cy, float ch, float ex) {
         boolean hh = hov(cx, cy, cw, HEADER);
         m.hover.set(hh ? 1 : 0);
         float hv = m.hover.get(), t = m.toggle.get();
-        int R = Draw.radius();
+        float rc = 10;
 
-        Draw.rrect(c, cx, cy, cw, ch, R, a(Draw.lerp(Theme.CARD, Theme.CARD_HOVER, hv)));
-        if (t > 0.01f) Draw.rrect(c, cx + 5, cy + 8, 3, HEADER - 16, 1, ax(Theme.accent(), t));
-        Draw.text(c, m.name, cx + 16, cy + 7, a(Draw.lerp(Theme.MUTED, Theme.TEXT, Math.max(t, hv * 0.8f))));
-        Draw.text(c, m.desc, cx + 16, cy + 19, a(Theme.DIM));
-
-        int right = cx + cw - 12;
-        if (!m.alwaysOn) {
-            drawSwitch(c, right - 28, cy + 9, 28, 14, t, 1f);
-            right -= 40;
+        if (t > 0.02f) {
+            Draw.halo(c, cx, cy, cw, ch, rc, 6, Theme.accent(), 0.30f * t * o, 0);
+            Draw.rrectV(c, cx - 1, cy - 1, cw + 2, ch + 2, rc + 1, ax(Theme.accent(), 0.75f * t), ax(Theme.accent2(), 0.45f * t));
         }
-        // "..." expander
-        int dx = right - 12;
+        Draw.rrectV(c, cx, cy, cw, ch, rc,
+                a(Draw.lerp(0xFF1F1F2E, 0xFF292940, hv)), a(Draw.lerp(0xFF171722, 0xFF1F1F2E, hv)));
+
+        Draw.textM(c, m.name, cx + 16, cy + 13, a(Draw.lerp(Theme.MUTED, Theme.TEXT, Math.max(t, hv * 0.85f))), 10f, true);
+        Draw.textM(c, m.desc, cx + 16, cy + 27, a(Theme.DIM), 7.5f, false);
+
+        float right = cx + cw - 14;
+        if (!m.alwaysOn) {
+            drawSwitch(c, right - 34, cy + HEADER / 2f - 8, 34, 16, t, 1f);
+            right -= 46;
+        }
+        float dx = right - 14;
         int dc = a(Draw.lerp(Theme.DIM, Theme.TEXT, Math.max(ex, hv * 0.7f)));
-        for (int i = 0; i < 3; i++) c.fill(dx + i * 4, cy + HEADER / 2 - 1, dx + i * 4 + 2, cy + HEADER / 2 + 1, dc);
+        for (int i = 0; i < 3; i++) Draw.disc(c, dx + 2 + i * 5, cy + HEADER / 2f, 1.3f, dc);
         if (m.key >= 0 && !m.alwaysOn) {
-            Draw.textRight(c, "[" + KeyNames.of(m.key) + "]", dx - 6, cy + 12, a(Theme.DIM));
+            Draw.textMR(c, "[" + KeyNames.of(m.key) + "]", dx - 8, cy + HEADER / 2f, a(Theme.DIM), 7.5f, false);
         }
 
         if (hh) {
             if (cl) {
-                if (m.alwaysOn || hov(dx - 6, cy, 24, HEADER)) toggleExpand(m);
+                if (m.alwaysOn || hov(dx - 6, cy, 26, HEADER)) toggleExpand(m);
                 else m.toggle();
             } else if (cr) toggleExpand(m);
         }
 
         if (ex > 0.01f) {
-            c.enableScissor(cx, cy + HEADER, cx + cw, cy + ch);
+            Draw.clip(c, cx, cy + HEADER, cw, ch - HEADER);
             boolean live = ex > 0.85f;
-            int sy = cy + HEADER + 3, ix = cx + 16, iw = cw - 32;
+            float sy = cy + HEADER + 2, ix = cx + 16, iw = cw - 32;
             for (Setting s : m.settings) sy += drawSetting(c, s, ix, sy, iw, ex, live);
             drawBind(c, m, ix, sy, iw, ex, live);
-            c.disableScissor();
+            Draw.unclip(c);
         }
     }
 
@@ -290,58 +356,61 @@ public final class ClickGui extends Screen {
         m.expand.set(m.expanded ? 1 : 0);
     }
 
-    private void drawSwitch(DrawContext c, int x, int y, int w, int h, float t, float k) {
+    private void drawSwitch(DrawContext c, float x, float y, float w, float h, float t, float k) {
+        if (t > 0.05f) Draw.halo(c, x, y, w, h, h / 2, 4, Theme.accent(), 0.5f * t * o * k, 0);
         Draw.rrect(c, x, y, w, h, h / 2, ax(Draw.lerp(Theme.TRACK, Theme.accent(), t), k));
-        int kn = h - 4;
-        int kx = x + 2 + Math.round(t * (w - kn - 4));
-        Draw.rrect(c, kx, y + 2, kn, kn, kn / 2, ax(0xFFFFFFFF, k));
+        float kn = h - 5;
+        Draw.rrect(c, x + 2.5f + t * (w - kn - 5), y + 2.5f, kn, kn, kn / 2, ax(0xFFFFFFFF, k));
     }
 
-    private int drawSetting(DrawContext c, Setting s, int x, int y, int w, float k, boolean live) {
+    private float drawSetting(DrawContext c, Setting s, float x, float y, float w, float k, boolean live) {
         if (s instanceof Setting.Bool b) {
-            boolean h = live && hov(x - 6, y, w + 12, 22);
-            Draw.text(c, b.name, x, y + 7, ax(h ? Theme.TEXT : Theme.MUTED, k));
-            drawSwitch(c, x + w - 24, y + 5, 24, 12, b.anim.get(), k);
+            boolean h = live && hov(x - 6, y, w + 12, 24);
+            Draw.textM(c, b.name, x, y + 12, ax(h ? Theme.TEXT : Theme.MUTED, k), 8.5f, false);
+            drawSwitch(c, x + w - 28, y + 5, 28, 14, b.anim.get(), k);
             if (h && cl) b.set(!b.value);
-            return 22;
+            return 24;
         }
         if (s instanceof Setting.Num n) {
-            boolean h = live && hov(x - 6, y + 12, w + 12, 18);
-            Draw.text(c, n.name, x, y + 4, ax(h || dragging == n ? Theme.TEXT : Theme.MUTED, k));
-            Draw.textRight(c, n.text(), x + w, y + 4, ax(Theme.accent(), k));
-            int ty = y + 19;
-            Draw.rrect(c, x, ty, w, 4, 2, ax(Theme.TRACK, k));
-            int fw = Math.round(w * n.anim.get());
-            if (fw > 0) Draw.rrect(c, x, ty, Math.max(4, fw), 4, 2, ax(Theme.accent(), k));
-            Draw.rrect(c, x + fw - 4, ty - 2, 8, 8, 4, ax(0xFFFFFFFF, k));
+            boolean h = live && hov(x - 6, y + 14, w + 12, 20);
+            Draw.textM(c, n.name, x, y + 9, ax(h || dragging == n ? Theme.TEXT : Theme.MUTED, k), 8.5f, false);
+            Draw.textMR(c, n.text(), x + w, y + 9, ax(Theme.accent(), k), 8.5f, true);
+            float ty = y + 21, tw = Math.max(0f, w * n.anim.get());
+            Draw.rrect(c, x, ty, w, 5, 2.5f, ax(Theme.TRACK, k));
+            if (tw > 0.5f) {
+                Draw.halo(c, x, ty, Math.max(5, tw), 5, 2.5f, 3, Theme.accent(), 0.4f * o * k, 0);
+                Draw.rrectV(c, x, ty, Math.max(5, tw), 5, 2.5f, ax(Theme.accent(), k), ax(Theme.accent2(), k));
+            }
+            Draw.halo(c, x + tw - 5.5f, ty - 3, 11, 11, 5.5f, 3, Theme.accent(), 0.5f * o * k, 0);
+            Draw.disc(c, x + tw, ty + 2.5f, 5.2f, ax(0xFFFFFFFF, k));
             if (h && cl) dragging = n;
-            if (dragging == n && down) n.set(n.min + (mx - x) / (double) w * (n.max - n.min));
-            return 30;
+            if (dragging == n && down) n.set(n.min + (fx - x) / (double) w * (n.max - n.min));
+            return 34;
         }
         if (s instanceof Setting.Mode md) {
-            boolean h = live && hov(x - 6, y, w + 12, 22);
-            Draw.text(c, md.name, x, y + 7, ax(h ? Theme.TEXT : Theme.MUTED, k));
-            pill(c, md.get(), x + w, y, k, false);
+            boolean h = live && hov(x - 6, y, w + 12, 24);
+            Draw.textM(c, md.name, x, y + 12, ax(h ? Theme.TEXT : Theme.MUTED, k), 8.5f, false);
+            chip(c, md.get(), x + w, y, k, false);
             if (h && cl) md.cycle(1);
             else if (h && cr) md.cycle(-1);
-            return 22;
+            return 24;
         }
         return 0;
     }
 
-    private void drawBind(DrawContext c, Module m, int x, int y, int w, float k, boolean live) {
-        boolean h = live && hov(x - 6, y, w + 12, 22);
-        Draw.text(c, m.keyLabel, x, y + 7, ax(h ? Theme.TEXT : Theme.MUTED, k));
+    private void drawBind(DrawContext c, Module m, float x, float y, float w, float k, boolean live) {
+        boolean h = live && hov(x - 6, y, w + 12, 24);
+        Draw.textM(c, m.keyLabel, x, y + 12, ax(h ? Theme.TEXT : Theme.MUTED, k), 8.5f, false);
         boolean listening = binding == m;
-        pill(c, listening ? "press a key..." : KeyNames.of(m.key), x + w, y, k, listening);
+        chip(c, listening ? "press a key..." : KeyNames.of(m.key), x + w, y, k, listening);
         if (h && cl && !listening) startBinding(m);
         else if (h && cr && !listening) m.key = -1;
     }
 
-    private void pill(DrawContext c, String text, int right, int y, float k, boolean hot) {
-        int pw = Draw.width(text) + 14;
-        Draw.rrect(c, right - pw, y + 3, pw, 16, 8, ax(Theme.accent(), hot ? 0.38f : 0.2f));
-        Draw.text(c, text, right - pw + 7, y + 7, ax(Theme.TEXT, k));
+    private void chip(DrawContext c, String text, float right, float y, float k, boolean hot) {
+        float pw = Draw.widthF(text, 8f, true) + 18;
+        Draw.rrectV(c, right - pw, y + 4, pw, 16, 8, ax(Theme.accent(), hot ? 0.45f : 0.22f * k), ax(Theme.accent2(), hot ? 0.3f : 0.12f * k));
+        Draw.textMC(c, text, right - pw / 2f, y + 12, ax(Theme.TEXT, k), 8f, true);
     }
 
     // ------------------------------------------------------------------ key binding
@@ -360,7 +429,7 @@ public final class ClickGui extends Screen {
                     binding.key = (k == GLFW.GLFW_KEY_BACKSPACE || k == GLFW.GLFW_KEY_DELETE) ? -1 : k;
                     binding = null;
                 }
-                prevKey = true; // do not let the same press close the GUI
+                prevKey = true;
             }
             keysPrev[k] = d;
         }

@@ -8,9 +8,10 @@ public final class Interface extends Module {
     public static final Interface I = new Interface();
 
     public final Setting.Mode accent = add(new Setting.Mode("Accent", 0, "Violet", "Ocean", "Rose", "Emerald", "Amber", "Rainbow"));
-    public final Setting.Num radius = add(new Setting.Num("Corner Radius", 5, 1, 9, 1));
-    public final Setting.Num opacity = add(new Setting.Num("HUD Opacity", 0.8, 0.3, 1.0, 0.05));
-    public final Setting.Num dim = add(new Setting.Num("Background Dim", 0.45, 0.0, 0.85, 0.05));
+    public final Setting.Num radius = add(new Setting.Num("Corner Radius", 7, 2, 12, 1));
+    public final Setting.Num opacity = add(new Setting.Num("HUD Opacity", 0.82, 0.3, 1.0, 0.05));
+    public final Setting.Num glow = add(new Setting.Num("Glow Strength", 1.0, 0.0, 2.0, 0.1));
+    public final Setting.Num dim = add(new Setting.Num("Background Dim", 0.5, 0.0, 0.85, 0.05));
     public final Setting.Bool shadow = add(new Setting.Bool("Text Shadow", true));
     public final Setting.Bool particles = add(new Setting.Bool("GUI Particles", true));
     public final Setting.Bool toasts = add(new Setting.Bool("Toast Notifications", true));

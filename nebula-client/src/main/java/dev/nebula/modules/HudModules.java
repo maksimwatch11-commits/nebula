@@ -8,15 +8,19 @@ import dev.nebula.util.Theme;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.item.ItemStack;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 public final class HudModules {
     private HudModules() {}
 
-    /** "LABEL value" pill. */
+    /** "• LABEL value" pill. */
     public abstract static class Info extends HudModule {
         protected Info(String name, String desc, int corner) {
             super(name, desc, corner);
@@ -28,20 +32,21 @@ public final class HudModules {
 
         @Override
         public int w() {
-            return 8 + Draw.width(label()) + 6 + Draw.width(value()) + 8;
+            return 32 + Draw.width(label(), 7.5f, true) + Draw.width(value(), 9f, true);
         }
 
         @Override
         public int h() {
-            return 16;
+            return 18;
         }
 
         @Override
         public void draw(DrawContext c, int x, int y, float a) {
             Draw.panel(c, x, y, w(), h(), a);
+            Draw.disc(c, x + 9.5f, y + 9, 2.4f, Draw.alpha(Theme.accent(), a));
             String l = label();
-            Draw.text(c, l, x + 8, y + 4, Draw.alpha(Theme.accent(), a));
-            Draw.text(c, value(), x + 8 + Draw.width(l) + 6, y + 4, Draw.alpha(Theme.TEXT, a));
+            Draw.textM(c, l, x + 17, y + 9, Draw.alpha(Theme.MUTED, a), 7.5f, true);
+            Draw.textM(c, value(), x + 23 + Draw.widthF(l, 7.5f, true), y + 9, Draw.alpha(Theme.TEXT, a), 9f, true);
         }
     }
 
@@ -53,19 +58,22 @@ public final class HudModules {
 
         @Override
         public int w() {
-            return 10 + Draw.width("NEBULA") + 6 + Draw.width("1.21.11") + 10;
+            return 12 + Draw.width("NEBULA", 11f, true) + 10 + Draw.width("1.21.11", 7.5f, true) + 16;
         }
 
         @Override
         public int h() {
-            return 18;
+            return 22;
         }
 
         @Override
         public void draw(DrawContext c, int x, int y, float a) {
             Draw.panel(c, x, y, w(), h(), a);
-            Draw.gradText(c, "NEBULA", x + 10, y + 5, Theme.accent(), Theme.accent2(), a);
-            Draw.text(c, "1.21.11", x + 16 + Draw.width("NEBULA"), y + 5, Draw.alpha(Theme.MUTED, a));
+            Draw.gradTextM(c, "NEBULA", x + 12, y + 11, Theme.accent(), Theme.accent2(), a, 11f, true);
+            float cx = x + 12 + Draw.widthF("NEBULA", 11f, true) + 8;
+            float cw = Draw.widthF("1.21.11", 7.5f, true) + 10;
+            Draw.rrect(c, cx, y + 5, cw, 12, 6, Draw.alpha(Theme.accent(), 0.22f * a));
+            Draw.textMC(c, "1.21.11", cx + cw / 2f, y + 11, Draw.alpha(Theme.TEXT, a), 7.5f, true);
         }
     }
 
@@ -156,7 +164,7 @@ public final class HudModules {
         }
 
         protected String value() {
-            return String.format(java.util.Locale.ROOT, "%.1f b/s", speed);
+            return String.format(Locale.ROOT, "%.1f b/s", speed);
         }
     }
 
@@ -187,13 +195,99 @@ public final class HudModules {
 
         protected String value() {
             long s = (System.currentTimeMillis() - NebulaClient.START) / 1000;
-            return String.format(java.util.Locale.ROOT, "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
+            return String.format(Locale.ROOT, "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
+        }
+    }
+
+    public static final class Memory extends Info {
+        public Memory() {
+            super("Memory", "Used / allocated RAM", 1);
+        }
+
+        protected String label() {
+            return "RAM";
+        }
+
+        protected String value() {
+            Runtime r = Runtime.getRuntime();
+            return ((r.totalMemory() - r.freeMemory()) >> 20) + " / " + (r.maxMemory() >> 20) + " MB";
+        }
+    }
+
+    public static final class Combo extends Info {
+        public Combo() {
+            super("Combo", "Hits in a row without a 2.5s pause", 0);
+        }
+
+        protected String label() {
+            return "COMBO";
+        }
+
+        protected String value() {
+            return Visuals.comboNow() + "x";
+        }
+    }
+
+    public static final class Reach extends Info {
+        public Reach() {
+            super("Reach", "Distance of your last attack", 0);
+        }
+
+        protected String label() {
+            return "REACH";
+        }
+
+        protected String value() {
+            return String.format(Locale.ROOT, "%.2f", Visuals.reach);
+        }
+    }
+
+    // ------------------------------------------------------------------ FPS graph
+    public static final class FpsGraph extends HudModule {
+        private final int[] hist = new int[44];
+        private int hi;
+        private long lastSample;
+
+        public FpsGraph() {
+            super("FPS Graph", "Live frame-rate history", 0);
+        }
+
+        @Override
+        public void onFrame() {
+            long now = System.currentTimeMillis();
+            if (now - lastSample >= 120) {
+                hist[hi++ % hist.length] = mc.getCurrentFps();
+                lastSample = now;
+            }
+        }
+
+        public int w() {
+            return 124;
+        }
+
+        public int h() {
+            return 46;
+        }
+
+        public void draw(DrawContext c, int x, int y, float a) {
+            Draw.panel(c, x, y, w(), h(), a);
+            Draw.textM(c, "FPS", x + 10, y + 11, Draw.alpha(Theme.MUTED, a), 7.5f, true);
+            Draw.textMR(c, String.valueOf(mc.getCurrentFps()), x + w() - 10, y + 11, Draw.alpha(Theme.TEXT, a), 9.5f, true);
+            int n = hist.length, peak = 60;
+            for (int v : hist) peak = Math.max(peak, v);
+            float bw = (w() - 20) / (float) n;
+            for (int i = 0; i < n; i++) {
+                int v = hist[(hi + i) % n];
+                float bh = Math.max(1.5f, v / (float) peak * (h() - 28));
+                int col = Draw.lerp(0xFFF87171, Theme.accent(), Math.min(1f, v / 60f));
+                Draw.rrect(c, x + 10 + i * bw, y + h() - 8 - bh, Math.max(1f, bw - 0.9f), bh, 0.8f, Draw.alpha(col, a * 0.9f));
+            }
         }
     }
 
     // ------------------------------------------------------------------ Keystrokes
     public static final class Keystrokes extends HudModule {
-        private static final int K = 22, G = 2, W = 3 * K + 2 * G;
+        private static final int K = 22, G = 3, W = 3 * K + 2 * G;
         private final Anim[] anims = new Anim[8];
 
         public Keystrokes() {
@@ -202,17 +296,14 @@ public final class HudModules {
             defaultOn();
         }
 
-        @Override
         public int w() {
             return W;
         }
 
-        @Override
         public int h() {
             return 3 * K + 10 + 3 * G;
         }
 
-        @Override
         public void draw(DrawContext c, int x, int y, float a) {
             var o = mc.options;
             tile(c, 0, "W", null, x + K + G, y, K, K, o.forwardKey.isPressed(), a);
@@ -225,21 +316,24 @@ public final class HudModules {
             tile(c, 6, null, null, x, my + K + G, W, 10, o.jumpKey.isPressed(), a);
         }
 
-        private void tile(DrawContext c, int i, String label, String sub, int x, int y, int w, int h, boolean down, float a) {
+        private void tile(DrawContext c, int i, String label, String sub, float x, float y, float w, float h, boolean down, float a) {
             Anim an = anims[i];
             an.set(down ? 1 : 0);
             float p = an.get();
-            int base = Draw.alpha(Theme.BG, (float) Interface.I.opacity.value * a);
-            int hot = Draw.alpha(Theme.accent(), 0.9f * a);
-            Draw.rrect(c, x, y, w, h, Math.max(2, Draw.radius() - 1), Draw.lerp(base, hot, p));
+            float op = (float) Interface.I.opacity.value * a;
+            float r = Math.min(Draw.radius() - 1, h / 2f);
+            if (p > 0.05f) Draw.halo(c, x, y, w, h, r, 4, Theme.accent(), 0.55f * p * a, 0);
+            int top = Draw.lerp(Draw.alpha(0xFF1D1D2B, op), Draw.alpha(Theme.accent(), 0.95f * a), p);
+            int bot = Draw.lerp(Draw.alpha(0xFF0D0D15, op), Draw.alpha(Theme.accent2(), 0.85f * a), p);
+            Draw.rrectV(c, x, y, w, h, r, top, bot);
             int tc = Draw.alpha(Draw.lerp(Theme.MUTED, 0xFFFFFFFF, p), a);
             if (label == null) {
-                c.fill(x + w / 2 - 10, y + h / 2, x + w / 2 + 10, y + h / 2 + 1, tc);
+                Draw.rrect(c, x + w / 2f - 10, y + h / 2f - 0.8f, 20, 1.6f, 0.8f, tc);
             } else if (sub == null) {
-                Draw.textCenter(c, label, x + w / 2, y + (h - 8) / 2, tc);
+                Draw.textMC(c, label, x + w / 2f, y + h / 2f, tc, 9f, true);
             } else {
-                Draw.textCenter(c, label, x + w / 2, y + 3, tc);
-                Draw.textCenter(c, sub, x + w / 2, y + 12, Draw.alpha(Draw.lerp(Theme.DIM, 0xFFFFFFFF, p), a));
+                Draw.textMC(c, label, x + w / 2f, y + 7.5f, tc, 7.5f, true);
+                Draw.textMC(c, sub, x + w / 2f, y + 16.5f, Draw.alpha(Draw.lerp(Theme.DIM, 0xFFFFFFFF, p), a), 7.5f, false);
             }
         }
     }
@@ -254,25 +348,89 @@ public final class HudModules {
             super("Armor Status", "Armor and held item with durability", 3);
         }
 
-        @Override
         public int w() {
-            return 8 + SLOTS.length * 18 + 2;
+            return 12 + SLOTS.length * 18;
         }
 
-        @Override
         public int h() {
-            return 24;
+            return 26;
         }
 
-        @Override
         public void draw(DrawContext c, int x, int y, float a) {
             Draw.panel(c, x, y, w(), h(), a);
             if (mc.player == null || a < 0.6f) return;
-            for (int i = 0; i < SLOTS.length; i++) {
-                ItemStack s = mc.player.getEquippedStack(SLOTS[i]);
-                if (s.isEmpty()) continue;
-                c.drawItem(s, x + 5 + i * 18, y + 4);
-                c.drawStackOverlay(mc.textRenderer, s, x + 5 + i * 18, y + 4);
+            for (int i = 0; i < SLOTS.length; i++) Draw.item(c, mc.player.getEquippedStack(SLOTS[i]), x + 6 + i * 18, y + 5, 1f);
+        }
+    }
+
+    // ------------------------------------------------------------------ Potion HUD
+    public static final class Potions extends HudModule {
+        private static final String[] ROMAN = {"I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"};
+
+        public Potions() {
+            super("Potion HUD", "Active effects with timers", 1);
+        }
+
+        private List<StatusEffectInstance> list() {
+            return mc.player == null ? new ArrayList<>() : new ArrayList<>(mc.player.getStatusEffects());
+        }
+
+        private String name(StatusEffectInstance e) {
+            int a = e.getAmplifier();
+            return e.getEffectType().value().getName().getString() + " " + (a < ROMAN.length ? ROMAN[a] : String.valueOf(a + 1));
+        }
+
+        private String time(StatusEffectInstance e) {
+            int d = e.getDuration();
+            if (d < 0 || d > 1_000_000) return "inf";
+            int s = d / 20;
+            return (s / 60) + ":" + String.format(Locale.ROOT, "%02d", s % 60);
+        }
+
+        public int w() {
+            int w = 0;
+            for (StatusEffectInstance e : list()) w = Math.max(w, 36 + Draw.width(name(e), 8.5f, true) + Draw.width(time(e), 8f, false));
+            return w;
+        }
+
+        public int h() {
+            int n = list().size();
+            return n == 0 ? 0 : 10 + n * 15;
+        }
+
+        public void draw(DrawContext c, int x, int y, float a) {
+            List<StatusEffectInstance> l = list();
+            if (l.isEmpty()) return;
+            Draw.panel(c, x, y, w(), h(), a);
+            for (int i = 0; i < l.size(); i++) {
+                StatusEffectInstance e = l.get(i);
+                float cy = y + 5 + i * 15 + 7.5f;
+                Draw.disc(c, x + 10, cy, 3, Draw.alpha(0xFF000000 | e.getEffectType().value().getColor(), a));
+                Draw.textM(c, name(e), x + 19, cy, Draw.alpha(Theme.TEXT, a), 8.5f, true);
+                Draw.textMR(c, time(e), x + w() - 9, cy, Draw.alpha(Theme.MUTED, a), 8f, false);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Inventory
+    public static final class InventoryView extends HudModule {
+        public InventoryView() {
+            super("Inventory", "Your main inventory on screen", 2);
+        }
+
+        public int w() {
+            return 9 * 18 + 12;
+        }
+
+        public int h() {
+            return 3 * 18 + 12;
+        }
+
+        public void draw(DrawContext c, int x, int y, float a) {
+            Draw.panel(c, x, y, w(), h(), a);
+            if (mc.player == null || a < 0.6f) return;
+            for (int i = 0; i < 27; i++) {
+                Draw.item(c, mc.player.getInventory().getStack(9 + i), x + 6 + (i % 9) * 18 + 1, y + 6 + (i / 9) * 18 + 1, 1f);
             }
         }
     }
